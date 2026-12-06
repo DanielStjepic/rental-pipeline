@@ -1,10 +1,9 @@
 from rental_pipeline.db import get_connection
 from rental_pipeline.load import (
-    PROJECT_ROOT,
     count_rows,
-    read_sql,
     run_rental_merge,
 )
+from rental_pipeline.sql_files import PROJECT_ROOT, read_sql
 
 BUILD_FILE_PATH = PROJECT_ROOT / 'sql' / 'rental' / '01_build_warehouse.sql' 
 def test_database_integration(monkeypatch):

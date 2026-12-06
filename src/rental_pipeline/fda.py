@@ -11,6 +11,10 @@ from psycopg.types.json import Jsonb
 from rental_pipeline.db import get_connection
 from rental_pipeline.retry import run_with_retry
 
+from rental_pipeline.sql_files import PROJECT_ROOT, read_sql
+
+MERGE_FILE_PATH = PROJECT_ROOT / 'sql' / 'fda' / '02_merge_fda_silver.sql'
+
 FDA_API_URL = 'https://api.fda.gov/drug/enforcement.json'
 
 logger = logging.getLogger(__name__)
@@ -64,6 +68,10 @@ def insert_fda(records: list[dict[str, Any]], conn: Connection[TupleRow]) -> int
                 inserted += 1
     return inserted
 
+def run_silver_merge(conn: Connection[TupleRow]) -> None:
+    with conn.cursor() as cur:
+        query = read_sql(MERGE_FILE_PATH)
+        cur.execute(query)
 
 
 
@@ -76,7 +84,7 @@ def main() -> None:
     with get_connection() as conn:       
         rows = insert_fda(records, conn)
     logger.info("Inserted rows: %s", rows)
-    
+
     
 
 
