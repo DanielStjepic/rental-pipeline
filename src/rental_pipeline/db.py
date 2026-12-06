@@ -12,3 +12,12 @@ def get_connection() -> Connection[TupleRow]:
 
 
 
+def count_rows(conn: Connection[TupleRow], table: str) -> int:
+    with conn.cursor() as cur:
+        query = psycopg.sql.SQL("Select count(*) from {}").format(psycopg.sql.Identifier(*table.split('.')))
+        cur.execute(query)
+        row = cur.fetchone()
+        if row is None:
+            raise RuntimeError(f"Count(*) from {table} returned an unexpected value")
+        return row[0]
+    

@@ -8,12 +8,13 @@ from psycopg import Connection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
-from rental_pipeline.db import get_connection
+from rental_pipeline.db import count_rows, get_connection
 from rental_pipeline.retry import run_with_retry
-
 from rental_pipeline.sql_files import PROJECT_ROOT, read_sql
 
-MERGE_FILE_PATH = PROJECT_ROOT / 'sql' / 'fda' / '02_merge_fda_silver.sql'
+SILVER_STEP_FILE_PATH = PROJECT_ROOT / 'sql' / 'fda' / '02_merge_fda_silver.sql'
+
+
 
 FDA_API_URL = 'https://api.fda.gov/drug/enforcement.json'
 
@@ -68,13 +69,20 @@ def insert_fda(records: list[dict[str, Any]], conn: Connection[TupleRow]) -> int
                 inserted += 1
     return inserted
 
-def run_silver_merge(conn: Connection[TupleRow]) -> None:
+def run_silver_step(conn: Connection[TupleRow]) -> None:
     with conn.cursor() as cur:
-        query = read_sql(MERGE_FILE_PATH)
+        query = read_sql(SILVER_STEP_FILE_PATH)
         cur.execute(query)
 
-
-
+def count_open_rejects(conn: Connection[TupleRow]) -> None | int:
+    with conn.cursor() as cur:
+        query = "Select count(*) from silver.fda_drug_enforcement_rejected where resolved_at is null"
+        result = cur.execute(query)
+        row = result.fetchone()
+        if row is None:
+            raise RuntimeError("Count(*) from silver.fda_drug_enforcement_rejected where resolved_at is null returned an unexpected value")
+        return row[0]
+    return row[0]
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s %(name)s | %(message)s")
@@ -84,6 +92,15 @@ def main() -> None:
     with get_connection() as conn:       
         rows = insert_fda(records, conn)
     logger.info("Inserted rows: %s", rows)
+    with get_connection() as conn:
+        rows_before = count_rows(conn, 'silver.fda_drug_enforcement_rejected')
+        run_silver_step(conn)
+        current_open = count_open_rejects(conn)
+        rows_after = count_rows(conn, 'silver.fda_drug_enforcement_rejected')
+       
+    logger.info("New rejected rows: %s", rows_after - rows_before)
+    logger.info("Unresolved rejects: %s.", current_open)
+        
 
     
 

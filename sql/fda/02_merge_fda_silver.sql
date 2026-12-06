@@ -30,7 +30,7 @@ values (s.recall_number, s.event_id, s.status, s.classification, s.product_type,
 s.state, s.postal_code, s.country, s.voluntary_mandated, s.distribution_pattern, s.recall_initiation_date,s.center_classification_date, s.report_date, s.termination_date);
 
 
--- update a rejected row into a clean
+-- mark the rejected as resolved
 	
 update silver.fda_drug_enforcement_rejected fder
 set resolved_at = now()
