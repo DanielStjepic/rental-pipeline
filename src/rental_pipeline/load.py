@@ -1,29 +1,18 @@
 import logging
-from pathlib import Path
 
 from psycopg import Connection, OperationalError, sql
 from psycopg.rows import TupleRow
 
-from rental_pipeline.db import get_connection
+from rental_pipeline.db import count_rows, get_connection
 from rental_pipeline.retry import run_with_retry
+from rental_pipeline.sql_files import PROJECT_ROOT, read_sql
 
 logger = logging.getLogger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-MERGE_FILE_PATH = PROJECT_ROOT / 'sql' / 'rental' / '02_merge_fact_rental.sql'
-def read_sql(path: Path | str) -> str:
-    with open(path, encoding='utf-8') as f:
-        return f.read()
 
-def count_rows(conn: Connection[TupleRow], table: str) -> int:
-    with conn.cursor() as cur:
-        query = sql.SQL("Select count(*) from {}").format(sql.Identifier(*table.split('.')))
-        cur.execute(query)
-        row = cur.fetchone()
-        if row is None:
-            raise RuntimeError(f"Count(*) from {table} returned an unexpected value")
-        return row[0]
-    
+MERGE_FILE_PATH = PROJECT_ROOT / 'sql' / 'rental' / '02_merge_fact_rental.sql'
+
+
 
 
 
