@@ -81,3 +81,8 @@ create or replace view silver.fda_drug_enforcement_candidates as
 		 from latest where rnk = 1) as t)
 	select c.*
 	from checked c;
+
+
+alter table silver.fda_drug_enforcement_rejected add if not exists last_arrived_at timestamptz;
+
+
