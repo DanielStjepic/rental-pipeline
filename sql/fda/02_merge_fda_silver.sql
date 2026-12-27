@@ -1,13 +1,17 @@
+--- Update the rejected row with the new identical arrival
+update silver.fda_drug_enforcement_rejected fder set last_arrived_at = fc.loaded_at from  silver.fda_drug_enforcement_candidates fc where fc.raw_data = fder.raw_data and fder.last_arrived_at is distinct from  fc.loaded_at;
+
 --- Insert the rejected candidates
 insert into silver.fda_drug_enforcement_rejected (
 	stg_row_id,
 	recall_number,
 	raw_data,
-	loaded_at,
-	reason
+	loaded_at, 
+	reason,
+	last_arrived_at
 )
-select stg_row_id, recall_number, raw_data, loaded_at, reason from silver.fda_drug_enforcement_candidates fdec
-where reason is not null and not exists (select 1 from silver.fda_drug_enforcement_rejected fd where fdec.stg_row_id = fd.stg_row_id);
+select stg_row_id, recall_number, raw_data, loaded_at, reason, loaded_at from silver.fda_drug_enforcement_candidates fdec
+where reason is not null and not exists (select 1 from silver.fda_drug_enforcement_rejected fd where fdec.raw_data = fd.raw_data);
 
 -- merge candidates into silver
 merge into silver.fda_drug_enforcement t using (
@@ -37,4 +41,5 @@ set resolved_at = now()
 where exists (select 1 from silver.fda_drug_enforcement_candidates fe where fe.stg_row_id > fder.stg_row_id and fder.recall_number = fe.recall_number
 and fe.reason is null
 ) and fder.resolved_at is null;
+
 
