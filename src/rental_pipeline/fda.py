@@ -1,3 +1,4 @@
+import datetime
 import functools
 import logging
 import time
@@ -24,8 +25,8 @@ class TransientApiException(Exception):
     """The API had a temporary problem (429 or 5xx); safe to retry."""
 
 
-def fetch_page(limit: int, skip: int) -> list[dict[str, Any]]:
-    payload = {'limit': limit, 'skip': skip}
+def fetch_page(limit: int, skip: int, search: None | str = None) -> list[dict[str, Any]]:
+    payload = {'limit': limit, 'skip': skip, 'search': search}
     r = requests.get(FDA_API_URL, params=payload, timeout=5)
     if r.status_code == 429 or (r.status_code > 499 and r.status_code < 600):
         raise TransientApiException(r.status_code)   
@@ -34,12 +35,12 @@ def fetch_page(limit: int, skip: int) -> list[dict[str, Any]]:
     return data['results']
 
 
-def fetch_all_pages(limit: int, max_pages: int = 5) -> list[dict[str, Any]]:
+def fetch_all_pages(limit: int, max_pages: int = 5, search: None | str = None) -> list[dict[str, Any]]:
     skip = 0
     records: list[dict[str, Any]] = []
     for _ in range(max_pages):
         try:
-            page = run_with_retry(functools.partial(fetch_page, limit, skip), retry_on=(TransientApiException, requests.Timeout, requests.ConnectionError))
+            page = run_with_retry(functools.partial(fetch_page, limit, skip, search), retry_on=(TransientApiException, requests.Timeout, requests.ConnectionError))
             records.extend(page)
         except requests.HTTPError as err:
             if err.response is None:    
@@ -84,14 +85,34 @@ def count_open_rejects(conn: Connection[TupleRow]) -> None | int:
         return row[0]
     return row[0]
 
+def read_watermark_report_date(conn: Connection[TupleRow]) -> None | datetime.date:
+    with conn.cursor() as cur:
+        query = 'Select max(report_date) from silver.fda_drug_enforcement_candidates'
+        result = cur.execute(query)
+        row = result.fetchone()
+        if row is None:
+            raise RuntimeError("Select max(report_date) from silver.fda_drug_enforcement_candidates returned an unexpected value")
+        return row[0]
+        
+
+
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s %(name)s | %(message)s")
     limit = 5
-    records = fetch_all_pages(limit)
+    with get_connection() as conn:
+        watermark_date_raw = read_watermark_report_date(conn)
+    if watermark_date_raw is not None:
+        search_filter = f'report_date:[{watermark_date_raw.strftime("%Y%m%d")} TO 20991231]'
+    else:
+        search_filter = None
+    records = fetch_all_pages(limit, search = search_filter)
     logger.info("Fetched records: %s", len(records))
     with get_connection() as conn:       
         rows = insert_fda(records, conn)
     logger.info("Inserted rows: %s", rows)
+    #silver step
     with get_connection() as conn:
         rows_before = count_rows(conn, 'silver.fda_drug_enforcement_rejected')
         run_silver_step(conn)

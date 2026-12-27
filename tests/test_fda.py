@@ -9,7 +9,7 @@ from rental_pipeline.fda import TransientApiException
 
 def test_short_page_stop_loop(monkeypatch):
     calls = []
-    def fake_fetch_page(limit: int, skip: int):
+    def fake_fetch_page(limit: int, skip: int, search: str):
         calls.append(skip)
         data = [{"recall_number": f'R{i}'} for i in range(5)]
         shortdata = [{"recall_number": f'R{i}'} for i in range(2)]
@@ -30,7 +30,7 @@ def test_fetch_all_pages_stops_on_404_after_data(monkeypatch):
     calls = []
     resp = requests.Response()
     resp.status_code = 404
-    def fake_fetch_page(limit: int, skip: int):
+    def fake_fetch_page(limit: int, skip: int, search: None | str = None):
         calls.append(skip)
         data = [{"recall_number": f'R{i}'} for i in range(5)]
         if skip < 10:
@@ -50,7 +50,7 @@ def test_fetch_all_pages_404_stops_on_first_call(monkeypatch):
     calls = []
     resp = requests.Response()
     resp.status_code = 404
-    def fake_fetch_page(limit: int, skip: int):
+    def fake_fetch_page(limit: int, skip: int, search: None | str = None):
         calls.append(skip)
         raise requests.HTTPError(response = resp)
 
@@ -69,7 +69,7 @@ def test_fetch_all_pages_400_stops_on_first_call(monkeypatch):
     calls = []
     resp = requests.Response()
     resp.status_code = 400
-    def fake_fetch_page(limit: int, skip: int):
+    def fake_fetch_page(limit: int, skip: int, search: None | str = None):
         calls.append(skip)
         raise requests.HTTPError(response = resp)
 
@@ -86,7 +86,7 @@ def test_fetch_all_pages_400_stops_on_first_call(monkeypatch):
 def test_fetch_all_pages_hit_max_pages(monkeypatch):
     calls = []
     data = [{'recall_number': f'R{i}'} for i in range (5)]
-    def fake_fetch_page(limit: int, skip: int):
+    def fake_fetch_page(limit: int, skip: int, search: None | str = None):
         calls.append(skip)
         return data
     monkeypatch.setattr(fda.time, "sleep", lambda seconds: None)
@@ -134,5 +134,44 @@ def test_fetch_page_raises_expected_exception(monkeypatch,status_code,expected):
     monkeypatch.setattr(fda.requests, "get", fake_requests_get)
     with pytest.raises(expected):
         fda.fetch_page(2,0)
+    
+
+def test_fetch_page_search_with_date_param(monkeypatch):
+    calls = []
+    data = {'results': []}
+    def fake_requests_get(url,params= None, timeout=None):
+        resp = requests.Response()
+        calls.append(params)
+        dic = json.dumps(data).encode()
+        resp.status_code = 200
+        resp._content = dic
+        return resp
+
+    monkeypatch.setattr(fda.requests, "get", fake_requests_get)
+    search_parameter = 'report_date:[20991218 TO 20991231]'
+    fda.fetch_page(1,0,search_parameter)
+
+    assert calls[0]["search"] == search_parameter
+
+    assert len(calls) == 1
+
+
+def test_fetch_page_search_with_none_param(monkeypatch):
+    calls = []
+    data = {"results": []}
+    def fake_requests_get(url, params=None, timeout= None):
+        resp = requests.Response()
+        calls.append(params)
+        dic = json.dumps(data).encode()
+        resp.status_code = 200
+        resp._content = dic
+        return resp
+
+    monkeypatch.setattr(fda.requests, "get", fake_requests_get)
+    search_parameter = None
+    fda.fetch_page(5,0,search_parameter)
+
+    assert len(calls) == 1
+    assert calls[0]["search"] is None
     
 
