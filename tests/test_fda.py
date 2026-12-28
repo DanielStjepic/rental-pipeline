@@ -83,12 +83,11 @@ def test_fetch_all_pages_400_stops_on_first_call(monkeypatch):
     assert calls == [0]
     assert exc.value.response.status_code == 400
 
-def test_fetch_all_pages_hit_max_pages(monkeypatch):
+def test_fetch_all_pages_hit_max_pages_different_report_dates(monkeypatch):
     calls = []
-    data = [{'recall_number': f'R{i}'} for i in range (5)]
     def fake_fetch_page(limit: int, skip: int, search: None | str = None):
         calls.append(skip)
-        return data
+        return [{'recall_number': f'R{i}', 'report_date': f'202611{skip+i+1:02d}'} for i in range (5)]
     monkeypatch.setattr(fda.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(fda, "fetch_page", fake_fetch_page)
     records = fda.fetch_all_pages(5, max_pages = 3)
@@ -96,7 +95,18 @@ def test_fetch_all_pages_hit_max_pages(monkeypatch):
     assert len(records) == 15
     assert calls == [0,5,10]
 
-
+def test_fetch_all_pages_hit_limit_with_same_report_date(monkeypatch):
+    calls = []
+    def fake_fetch_page(limit: int, skip: int, search: None | str = None):
+        calls.append(skip)
+        return [{'recall_number': f'R{i}', 'report_date': '20261102'} for i in range (5)]
+    monkeypatch.setattr(fda.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(fda, "fetch_page", fake_fetch_page)
+   
+    with pytest.raises(RuntimeError, match= 'The report date 20261102'):
+        fda.fetch_all_pages(5, max_pages = 3)
+    assert calls == [0, 5, 10]
+    
 
 def test_fetch_page_returns_results_on_200(monkeypatch):
     data = {"results": [{"response_code": "R1"},{"response_code": "R2"}]}
