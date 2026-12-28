@@ -1,6 +1,7 @@
 import datetime
 import functools
 import logging
+import sys
 import time
 from typing import Any
 
@@ -26,7 +27,7 @@ class TransientApiException(Exception):
 
 
 def fetch_page(limit: int, skip: int, search: None | str = None) -> list[dict[str, Any]]:
-    payload = {'limit': limit, 'skip': skip, 'search': search}
+    payload = {'limit': limit, 'skip': skip, 'search': search, 'sort': 'report_date:asc'}
     r = requests.get(FDA_API_URL, params=payload, timeout=5)
     if r.status_code == 429 or (r.status_code > 499 and r.status_code < 600):
         raise TransientApiException(r.status_code)   
@@ -57,7 +58,14 @@ def fetch_all_pages(limit: int, max_pages: int = 5, search: None | str = None) -
         if len(page) < limit:
             break
         time.sleep(0.4)
+    else:
+        if records[0]['report_date'] == records[-1]['report_date']:
+            raise RuntimeError(f"The report date {records[0]['report_date']} has more than {limit*max_pages} records")
+        else:
+            logger.info("The run has reached the %s record limit", limit*max_pages)
     return records
+
+
 
 
 def insert_fda(records: list[dict[str, Any]], conn: Connection[TupleRow]) -> int:
@@ -100,14 +108,22 @@ def read_watermark_report_date(conn: Connection[TupleRow]) -> None | datetime.da
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s %(name)s | %(message)s")
-    limit = 5
-    with get_connection() as conn:
-        watermark_date_raw = read_watermark_report_date(conn)
-    if watermark_date_raw is not None:
-        search_filter = f'report_date:[{watermark_date_raw.strftime("%Y%m%d")} TO 20991231]'
+    limit = 100
+    if len(sys.argv) == 2:
+        date = datetime.datetime.strptime(sys.argv[1], '%Y%m%d')
+        search_filter: str | None = f'report_date:[{date.strftime('%Y%m%d')} TO 20991231]'
+        logger.info('Command line report date used: %s', date.strftime('%Y%m%d'))
     else:
-        search_filter = None
-    records = fetch_all_pages(limit, search = search_filter)
+        with get_connection() as conn:
+            watermark_date_raw = read_watermark_report_date(conn)
+        if watermark_date_raw is not None:
+            search_filter = f'report_date:[{watermark_date_raw.strftime("%Y%m%d")} TO 20991231]'
+            logger.info('Watermark report date used: %s', watermark_date_raw.strftime("%Y%m%d"))
+        else:
+            search_filter = None
+            logger.info('Full load, no date used')
+       
+    records = fetch_all_pages(limit, search = search_filter, max_pages=50)
     logger.info("Fetched records: %s", len(records))
     with get_connection() as conn:       
         rows = insert_fda(records, conn)
